@@ -24,7 +24,9 @@ unix{
 }
 
 macx{
-    QMAKE_APPLE_DEVICE_ARCHS = x86_64 arm64
+    isEmpty(QMAKE_APPLE_DEVICE_ARCHS) {
+        QMAKE_APPLE_DEVICE_ARCHS = x86_64 arm64
+    }
 }
 
 # See question on StackOwerflow "QSslSocket error when SSL is NOT used" (http://stackoverflow.com/a/31277055/3045403)

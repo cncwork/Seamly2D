@@ -350,19 +350,22 @@ win32 {
 }
 
 macx{
-    APPLE_SIGN_IDENTITY_UNQUOTED = $(APPLE_SIGN_IDENTITY)
     APPLE_SIGN_IDENTITY = $$shell_quote($(APPLE_SIGN_IDENTITY))
 
+    # macdeployqt does not always produce a fully runnable signature for local builds on
+    # recent macOS versions. Always re-sign the finished bundle so direct launches work.
     !macSign {
-        # run macdeployqt to include all qt libraries in packet
-        QMAKE_POST_LINK += $$[QT_INSTALL_BINS]/macdeployqt $${OUT_PWD}/$${DESTDIR}/$${TARGET}.app
-    } else {
-        # we need to manually sign with codesign --deep as pdftops otherwise will not get signed by macdeployqt
-        # we need --force as seamlyme is already signed, but we need to resign it
         QMAKE_POST_LINK += $$[QT_INSTALL_BINS]/macdeployqt $${OUT_PWD}/$${DESTDIR}/$${TARGET}.app &&
-        QMAKE_POST_LINK += codesign --deep --timestamp --options runtime --force -s $${APPLE_SIGN_IDENTITY} $${OUT_PWD}/$${DESTDIR}/$${TARGET}.app &&
-        QMAKE_POST_LINK += codesign --verify $${OUT_PWD}/$${DESTDIR}/$${TARGET}.app
+        QMAKE_POST_LINK += codesign --deep --force -s - $${OUT_PWD}/$${DESTDIR}/$${TARGET}.app
+    } else {
+        # We need to manually sign with codesign --deep as pdftops otherwise will not get
+        # signed by macdeployqt. We need --force as seamlyme is already signed, but we need
+        # to resign it.
+        QMAKE_POST_LINK += $$[QT_INSTALL_BINS]/macdeployqt $${OUT_PWD}/$${DESTDIR}/$${TARGET}.app &&
+        QMAKE_POST_LINK += codesign --deep --timestamp --options runtime --force -s $${APPLE_SIGN_IDENTITY} $${OUT_PWD}/$${DESTDIR}/$${TARGET}.app
     }
+
+    QMAKE_POST_LINK += && codesign --verify $${OUT_PWD}/$${DESTDIR}/$${TARGET}.app
 }
 
 win32{

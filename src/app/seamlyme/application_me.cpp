@@ -124,6 +124,14 @@ inline void noisyFailureMsgHandler(QtMsgType type, const QMessageLogContext &con
     {
         type = QtDebugMsg;
     }
+
+    // Qt can emit this warning for bitmap fonts while calculating glyph bearings.
+    // Treating it as a modal warning dialog can re-enter repaint on macOS and crash.
+    if ((type == QtWarningMsg)
+            && msg.contains(QStringLiteral("Failed to compute left/right minimum bearings for")))
+    {
+        type = QtDebugMsg;
+    }
 #endif
 
     // this is another one that doesn't make sense as just a debug message.  pretty serious
