@@ -1,0 +1,113 @@
+name: macOS Startup Repro
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: '6.5.3'
+
+jobs:
+  macos-startup-repro:
+    name: 'macOS 26 Apple Silicon: Launch and capture startup'
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: install build dependencies
+        run: |
+          brew install xerces-c
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          cache: true
+          modules: qtmultimedia qttools
+
+      - name: build Seamly2D
+        run: |
+          set -euo pipefail
+          # See https://github.com/actions/runner-images/issues/7522
+          echo killing XProtect...; sudo pkill -9 XProtect >/dev/null || true;
+          qmake QMAKE_APPLE_DEVICE_ARCHS=arm64 Seamly2D.pro -config release CONFIG+=noTests
+          make -j$(sysctl -n hw.logicalcpu)
+
+      - name: launch app, attempt popup dismissals, and capture artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APP_PATH="$PWD/src/app/seamly2d/bin/Seamly2D.app"
+          ARTIFACT_DIR="$PWD/macos-startup-repro"
+
+          mkdir -p "$ARTIFACT_DIR"
+          test -d "$APP_PATH"
+
+          sw_vers > "$ARTIFACT_DIR/sw_vers.txt"
+          uname -a > "$ARTIFACT_DIR/uname.txt"
+          sysctl machdep.cpu.brand_string hw.optional.arm64 > "$ARTIFACT_DIR/cpu.txt"
+
+          cat > "$ARTIFACT_DIR/click_ok.applescript" <<'APPLESCRIPT'
+          set clickResults to {}
+
+          repeat with clickNumber from 1 to 2
+              try
+                  set clickedButton to false
+                  tell application "Seamly2D" to activate
+                  delay 1
+
+                  tell application "System Events"
+                      tell process "Seamly2D"
+                          if exists (button "OK" of window 1) then
+                              click button "OK" of window 1
+                              set clickedButton to true
+                          end if
+                      end tell
+
+                      if clickedButton then
+                          set end of clickResults to "click " & clickNumber & ": button OK"
+                      else
+                          key code 36
+                          set end of clickResults to "click " & clickNumber & ": return key"
+                      end if
+                  end tell
+              on error errMsg number errNum
+                  set end of clickResults to "click " & clickNumber & ": error " & errNum & " " & errMsg
+              end try
+
+              delay 2
+          end repeat
+
+          return clickResults as string
+          APPLESCRIPT
+
+          open -n "$APP_PATH"
+          sleep 8
+
+          screencapture -x "$ARTIFACT_DIR/01-after-launch.png" || true
+          osascript "$ARTIFACT_DIR/click_ok.applescript" > "$ARTIFACT_DIR/click-results.txt" || true
+          sleep 5
+          screencapture -x "$ARTIFACT_DIR/02-after-clicks.png" || true
+
+          ps -axww -o pid,ppid,stat,etime,command | grep -i '[S]eamly2D' > "$ARTIFACT_DIR/process-list.txt" || true
+          ls -al ~/Library/Logs/DiagnosticReports > "$ARTIFACT_DIR/diagnostic-reports-dir.txt" || true
+          cp ~/Library/Logs/DiagnosticReports/Seamly2D*.crash "$ARTIFACT_DIR/" 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/Seamly2D*.ips "$ARTIFACT_DIR/" 2>/dev/null || true
+
+          if pgrep -x Seamly2D >/dev/null; then
+              echo "Seamly2D is still running after two dismiss attempts." | tee "$ARTIFACT_DIR/result.txt"
+              osascript -e 'tell application "Seamly2D" to quit' || true
+          else
+              echo "Seamly2D exited or crashed after launch/dismiss attempts." | tee "$ARTIFACT_DIR/result.txt"
+          fi
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: macos-26-startup-repro
+          path: macos-startup-repro
+          if-no-files-found: error
